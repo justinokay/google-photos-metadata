@@ -1,0 +1,151 @@
+# =============================================================================
+#  Dependabot — canonical config (single source of truth)
+#
+#  This file lives in the `justinokay/security` template and is synced
+#  UNCHANGED into `.github/dependabot.yml` of every other justinokay repo.
+#  To change it, edit it HERE, then roll it out (`make sync`). Never hand-edit
+#  a copy in a downstream repo — it will be overwritten on the next sync.
+#
+#  Coverage: every package ecosystem Dependabot offers on the free tier is
+#  enabled at `/` (repo root). Dependabot no-ops any ecosystem whose manifest
+#  is absent, so listing them all is safe and future-proofs new repos.
+#
+#  Update policy: `update-types` is deliberately NOT set, which means Dependabot
+#  updates across EVERY semantic level — major, minor, patch, and .NET revision —
+#  plus security fixes. Nothing is restricted on purpose; that is the goal.
+#
+#  Free tier: public repos get version + security updates free; private repos get
+#  security updates free (version updates need Pro). The auto-merge workflow
+#  (`.github/workflows/dependabot-auto-merge.yml`) merges green PRs and leaves
+#  red ones open in both cases.
+# =============================================================================
+version: 2
+
+updates:
+  # --- Python ---------------------------------------------------------------
+  - package-ecosystem: "pip"          # requirements.txt / setup.py / PEP 508
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "poetry"       # poetry.lock / pyproject.toml
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "uv"           # uv.lock
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # --- Go -------------------------------------------------------------------
+  - package-ecosystem: "gomod"        # go.mod
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # --- .NET -----------------------------------------------------------------
+  - package-ecosystem: "nuget"        # *.csproj / packages.config
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "dotnet-sdk"   # global.json
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # --- JavaScript / TypeScript ---------------------------------------------
+  - package-ecosystem: "npm"          # package.json / package-lock.json
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "pnpm"         # pnpm-lock.yaml
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "yarn"         # yarn.lock
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "bun"          # bun.lockb
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # --- Other languages ------------------------------------------------------
+  - package-ecosystem: "cargo"        # Rust
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "composer"     # PHP
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "bundler"      # Ruby
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "maven"        # Java
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "gradle"       # Java
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "mix"          # Elixir
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "pub"          # Dart / Flutter
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "swift"        # Swift Package Manager
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "elm"          # Elm
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # --- Infra / containers / tooling -----------------------------------------
+  - package-ecosystem: "github-actions"  # .github/workflows/*.yml
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "docker"         # Dockerfile base images
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "docker-compose" # compose files
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "terraform"      # HCL
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "helm"           # Helm charts
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "gitsubmodule"   # git submodules
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  - package-ecosystem: "devcontainers"  # .devcontainer.json
+    directory: "/"
+    schedule: { interval: "weekly" }
+
+  # ---------------------------------------------------------------------------
+  # Optional: feature-flagged ecosystems. GitHub only enables some of these on
+  # every plan, so they ship commented out by default. Uncomment any you use —
+  # Dependabot simply no-ops an ecosystem whose manifest is not present.
+  #
+  #   - package-ecosystem: "bazel"          # Bazel / Starlark
+  #   - package-ecosystem: "conda"          # Conda / environment.yml
+  #   - package-ecosystem: "deno"           # Deno / deno.lock
+  #   - package-ecosystem: "julia"          # Julia / Project.toml
+  #   - package-ecosystem: "nix"            # Nix flakes / flake.lock
+  #   - package-ecosystem: "opentofu"       # OpenTofu
+  #   - package-ecosystem: "pre-commit"     # .pre-commit-config.yaml
+  #   - package-ecosystem: "rust-toolchain" # rust-toolchain.toml
+  #   - package-ecosystem: "sbt"            # Scala / sbt
+  #   - package-ecosystem: "vcpkg"          # C++ / vcpkg
+  #   - package-ecosystem: "apm"            # AI agent skills / APM
+  # ---------------------------------------------------------------------------
