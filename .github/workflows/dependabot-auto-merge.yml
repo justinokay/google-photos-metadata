@@ -1,0 +1,124 @@
+name: dependabot-auto-merge
+
+# =============================================================================
+#  Auto-merge Dependabot PRs, gated on CI.
+#
+#      repo has NO checks at all      -> merge   (nothing to protect)
+#      every check is green           -> merge
+#      any check is red (a test       -> LEAVE THE PR OPEN for a human
+#         caught a problem with the
+#         new version)
+#
+#  Version bumps and security updates are treated identically. This file is
+#  synced UNCHANGED from the `justinokay/security` template into every
+#  downstream repo, so all repos share the exact same merge policy.
+#
+#  Safety
+#    * fires only on `pull_request_target` and only when the PR author is
+#      dependabot[bot] (re-verified through the API) — it never touches a
+#      human PR.
+#    * it only reads PR metadata and calls the merge API; it never checks out
+#      or executes code from the PR head, so a malicious PR can't weaponize it.
+#    * uses the repo's own GITHUB_TOKEN (contents:write + pull-requests:write)
+#      — no cross-repo secrets required, works on the free tier.
+# =============================================================================
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Decide (green/none -> merge, red -> leave open) and act
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          PR="$PR_NUMBER"
+
+          # --- confirm this is really a Dependabot PR -------------------------
+          META="$(gh api "repos/$REPO/pulls/$PR" 2>/dev/null || true)"
+          AUTHOR="$(printf '%s' "$META" | jq -r '.user.login // empty')"
+          STATE="$(printf '%s' "$META" | jq -r '.state // empty')"
+          case "$AUTHOR" in
+            dependabot[bot]|dependabot-preview[bot]) : ;;
+            *) echo "PR #$PR author is '${AUTHOR:-?}', not Dependabot. Nothing to do."; exit 0 ;;
+          esac
+          if [ "$STATE" != "open" ]; then
+            echo "PR #$PR is not open (state=${STATE:-?}). Nothing to do."
+            exit 0
+          fi
+          HEAD="$(printf '%s' "$META" | jq -r '.head.sha')"
+          echo "Dependabot PR #$PR (head=$HEAD). Evaluating checks..."
+
+          do_merge() {
+            if gh pr merge "$PR" --merge --delete-branch --repo "$REPO"; then
+              echo "MERGED PR #$PR"
+              exit 0
+            else
+              echo "merge attempt for PR #$PR failed; leaving as-is"
+              exit 1
+            fi
+          }
+
+          # --- poll until checks are terminal --------------------------------
+          # 60s between polls; up to 45 polls. Zero checks persisting past the
+          # NO_CI_GRACE window means "no CI" -> merge.
+          POLL=60
+          MAX_POLLS=45
+          NO_CI_GRACE=5   # minutes of "no checks" before we conclude there is no CI
+          poll=0
+          while :; do
+            poll=$((poll + 1))
+
+            if ! CHECKS="$(gh api "repos/$REPO/commits/$HEAD/check-runs" --paginate \
+                             --jq '.check_runs[] | select((.name|ascii_downercase|contains("auto-merge"))|not) | .conclusion' 2>/dev/null)"; then
+              echo "[poll $poll] check-runs query failed; retrying"; 
+            else
+              STATUS="$(gh api "repos/$REPO/commits/$HEAD/status" --jq '.state' 2>/dev/null || true)"
+              ALL="$(printf '%s\n%s\n' "$CHECKS" "$STATUS" | sed '/^[[:space:]]*$/d')"
+              COUNT="$(printf '%s\n' "$ALL" | grep -c . || true)"
+            fi
+
+            if [ "${COUNT:-0}" -eq 0 ] 2>/dev/null; then
+              # No checks yet: either there is no CI, or CI has not reported.
+              mins=$(( poll * POLL / 60 ))
+              if [ "$mins" -ge "$NO_CI_GRACE" ]; then
+                echo "[poll $poll] no checks after ~${mins}m -> NO CI -> MERGE"
+                do_merge
+              fi
+              echo "[poll $poll] no checks yet (~${mins}m) -> wait ${POLL}s"
+            else
+              REDS="$(printf '%s\n' "$ALL" | grep -E '^(failure|error|cancelled|timed_out)$' || true)"
+              PENDING="$(printf '%s\n' "$ALL" | grep -E '^(pending|in_progress|queued|expected)$' || true)"
+              if [ -n "$REDS" ]; then
+                echo "[poll $poll] red check(s): $(printf '%s' "$REDS" | tr '\n' ' ') -> LEAVE OPEN"
+                exit 0
+              fi
+              if [ -z "$PENDING" ]; then
+                echo "[poll $poll] all checks green: $(printf '%s\n' "$ALL" | tr '\n' ' ') -> MERGE"
+                do_merge
+              fi
+              echo "[poll $poll] pending: $(printf '%s' "$PENDING" | tr '\n' ' ') -> wait ${POLL}s"
+            fi
+
+            if [ "$poll" -ge "$MAX_POLLS" ]; then
+              echo "poll budget exhausted (${MAX_POLLS}); leaving PR as-is"
+              exit 0
+            fi
+            sleep "$POLL"
+          done
