@@ -3,9 +3,9 @@ name: dependabot-auto-merge
 # =============================================================================
 #  Auto-merge Dependabot PRs, gated on CI.
 #
-#      repo has NO checks at all      -> merge   (nothing to protect)
-#      every check is green           -> merge
-#      any check is red (a test       -> LEAVE THE PR OPEN for a human
+#      repo has NO checks at all       -> merge   (nothing to protect)
+#      every check is green            -> merge
+#      any check is red (a test        -> LEAVE THE PR OPEN for a human
 #         caught a problem with the
 #         new version)
 #
@@ -15,12 +15,15 @@ name: dependabot-auto-merge
 #
 #  Safety
 #    * fires only on `pull_request_target` and only when the PR author is
-#      dependabot[bot] (re-verified through the API) — it never touches a
-#      human PR.
+#      dependabot[bot] (re-verified through the API). A human PR is skipped,
+#      never merged.
 #    * it only reads PR metadata and calls the merge API; it never checks out
 #      or executes code from the PR head, so a malicious PR can't weaponize it.
+#    * fail-closed: it merges ONLY on positive confirmation (all-green, or a
+#      confirmed zero-check "no CI"). A failed check query, an unknown check
+#      state, or an exhausted poll budget all mean "do NOT merge".
 #    * uses the repo's own GITHUB_TOKEN (contents:write + pull-requests:write)
-#      — no cross-repo secrets required, works on the free tier.
+#      -- no cross-repo secrets required, works on the free tier.
 # =============================================================================
 
 on:
@@ -75,49 +78,57 @@ jobs:
             fi
           }
 
-          # --- poll until checks are terminal --------------------------------
-          # 60s between polls; up to 45 polls. Zero checks persisting past the
-          # NO_CI_GRACE window means "no CI" -> merge.
+          # Normalize every check run: not-yet-completed -> "pending", else its
+          # conclusion. Exclude this workflow's own check (name contains
+          # "auto-merge") so we can never gate on ourselves.
+          JQ_CHECKS='.check_runs[] | select((.name | ascii_downcase | contains("auto-merge")) | not) | if .status != "completed" then "pending" else .conclusion end'
+          GREEN='^(success|neutral|skipped|stale)$'
+          RED='^(failure|error|cancelled|timed_out|startup_failure)$'
+
           POLL=60
           MAX_POLLS=45
-          NO_CI_GRACE=5   # minutes of "no checks" before we conclude there is no CI
+          NO_CI_GRACE=5   # minutes of confirmed zero-checks before calling it "no CI"
           poll=0
           while :; do
             poll=$((poll + 1))
 
-            if ! CHECKS="$(gh api "repos/$REPO/commits/$HEAD/check-runs" --paginate \
-                             --jq '.check_runs[] | select((.name|ascii_downercase|contains("auto-merge"))|not) | .conclusion' 2>/dev/null)"; then
-              echo "[poll $poll] check-runs query failed; retrying"; 
+            # Fail-closed: a failed query must never trigger a merge.
+            QUERY_OK=1
+            if ! CHECKS="$(gh api "repos/$REPO/commits/$HEAD/check-runs" --paginate --jq "$JQ_CHECKS" 2>/dev/null)"; then
+              QUERY_OK=0
+              ALL=""
+              COUNT=0
             else
               STATUS="$(gh api "repos/$REPO/commits/$HEAD/status" --jq '.state' 2>/dev/null || true)"
               ALL="$(printf '%s\n%s\n' "$CHECKS" "$STATUS" | sed '/^[[:space:]]*$/d')"
               COUNT="$(printf '%s\n' "$ALL" | grep -c . || true)"
             fi
 
-            if [ "${COUNT:-0}" -eq 0 ] 2>/dev/null; then
-              # No checks yet: either there is no CI, or CI has not reported.
+            if [ "$QUERY_OK" -eq 0 ]; then
+              echo "[poll $poll] check query failed -> NOT merging; wait ${POLL}s"
+            elif [ "$COUNT" -eq 0 ]; then
               mins=$(( poll * POLL / 60 ))
               if [ "$mins" -ge "$NO_CI_GRACE" ]; then
-                echo "[poll $poll] no checks after ~${mins}m -> NO CI -> MERGE"
+                echo "[poll $poll] confirmed zero checks after ~${mins}m -> NO CI -> MERGE"
                 do_merge
               fi
               echo "[poll $poll] no checks yet (~${mins}m) -> wait ${POLL}s"
             else
-              REDS="$(printf '%s\n' "$ALL" | grep -E '^(failure|error|cancelled|timed_out)$' || true)"
-              PENDING="$(printf '%s\n' "$ALL" | grep -E '^(pending|in_progress|queued|expected)$' || true)"
+              REDS="$(printf '%s\n' "$ALL" | grep -E "$RED" || true)"
               if [ -n "$REDS" ]; then
                 echo "[poll $poll] red check(s): $(printf '%s' "$REDS" | tr '\n' ' ') -> LEAVE OPEN"
                 exit 0
               fi
-              if [ -z "$PENDING" ]; then
+              NON_GREEN="$(printf '%s\n' "$ALL" | grep -vE "$GREEN" || true)"
+              if [ -z "$NON_GREEN" ]; then
                 echo "[poll $poll] all checks green: $(printf '%s\n' "$ALL" | tr '\n' ' ') -> MERGE"
                 do_merge
               fi
-              echo "[poll $poll] pending: $(printf '%s' "$PENDING" | tr '\n' ' ') -> wait ${POLL}s"
+              echo "[poll $poll] pending/unknown: $(printf '%s' "$NON_GREEN" | tr '\n' ' ') -> wait ${POLL}s"
             fi
 
             if [ "$poll" -ge "$MAX_POLLS" ]; then
-              echo "poll budget exhausted (${MAX_POLLS}); leaving PR as-is"
+              echo "poll budget exhausted (${MAX_POLLS}); leaving PR as-is (no merge)"
               exit 0
             fi
             sleep "$POLL"
